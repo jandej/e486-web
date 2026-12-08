@@ -93,13 +93,11 @@
                                 <input type="range" id="crt-contrast" min="0.6" max="1.6" step="0.05" value="1.0" title="CRT Contrast">
                             </div>
 
-                            <button id="btn-degauss" title="Degauss CRT Coil">🧲 Degauss</button>
-                            <button id="btn-crt-screenshot" title="Save CRT screenshot as PNG">📸 PNG</button>
-                            <button id="btn-crt-record" class="btn-danger" title="Start WebM recording">⏺️ Record</button>
-                            <button id="btn-fullscreen" title="Fullscreen Monitor">⛶ Fullscreen</button>
-                            <button id="btn-crt-power" class="btn-power-switch active">
-                                <span id="crt-power-led" class="led active" style="--led-on:#00ff66; margin-right:4px;"></span> PWR
-                            </button>
+                            <button id="btn-degauss" class="btn-crt-icon" title="Degauss CRT coil" aria-label="Degauss CRT coil">🧲</button>
+                            <button id="btn-crt-screenshot" class="btn-crt-icon" title="Save CRT screenshot as PNG" aria-label="Save CRT screenshot as PNG">📸</button>
+                            <button id="btn-crt-record" class="btn-crt-icon btn-danger" title="Start WebM recording" aria-label="Start WebM recording">⏺</button>
+                            <button id="btn-fullscreen" class="btn-crt-icon" title="Fullscreen monitor" aria-label="Fullscreen monitor">⛶</button>
+                            <button id="btn-crt-power" class="btn-power-switch btn-crt-icon active" title="Toggle CRT power" aria-label="Toggle CRT power">⏻</button>
                         </div>
                     </div>
                     <div id="crt-capture-status" style="font-size:11px; color:var(--text-muted); min-height:14px; text-align:right;"></div>

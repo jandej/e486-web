@@ -90,8 +90,9 @@ export class CrtRenderer {
         const scaleX = this.powerTransition;
         const scaleY = (this.powerTransition > 0.3) ? (this.powerTransition - 0.3) / 0.7 : 0.02;
 
-        const innerW = w - (this.overscanX * 2);
-        const innerH = h - (this.overscanY * 2);
+        const crispMode = this.mode === 'crisp';
+        const innerW = crispMode ? w : w - (this.overscanX * 2);
+        const innerH = crispMode ? h : h - (this.overscanY * 2);
         const destW = innerW * scaleX;
         const destH = innerH * scaleY;
         const destX = ((w - destW) / 2) + degaussShiftX;
@@ -163,11 +164,11 @@ export class CrtRenderer {
 
         // Subtle CRT vignette
         const vignette = this.ctx.createRadialGradient(
-            x + w / 2, y + h / 2, Math.min(w, h) * 0.45,
-            x + w / 2, y + h / 2, Math.min(w, h) * 0.75
+            x + w / 2, y + h / 2, Math.min(w, h) * 0.62,
+            x + w / 2, y + h / 2, Math.min(w, h) * 0.9
         );
         vignette.addColorStop(0, 'rgba(0,0,0,0)');
-        vignette.addColorStop(1, 'rgba(0,0,0,0.55)');
+        vignette.addColorStop(1, 'rgba(0,0,0,0.18)');
         this.ctx.globalCompositeOperation = 'source-over';
         this.ctx.fillStyle = vignette;
         this.ctx.fillRect(x, y, w, h);
@@ -185,10 +186,6 @@ export class CrtRenderer {
         this.ctx.fillStyle = reflection;
         this.ctx.fillRect(0, 0, w, h);
 
-        // Dark bezel inner border shadow
-        this.ctx.strokeStyle = 'rgba(0, 0, 0, 0.8)';
-        this.ctx.lineWidth = 4;
-        this.ctx.strokeRect(2, 2, w - 4, h - 4);
         this.ctx.restore();
     }
 }

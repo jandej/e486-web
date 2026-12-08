@@ -238,10 +238,13 @@ export class VgaCard extends AdapterCard {
             this.vga_ram[i * 4 + 1] = 0x07;
         }
 
-        // Load VGA 8x16 font into Plane 2
-        for (let i = 0; i < 256; i++) {
-            for (let j = 0; j < 16; j++) {
-                this.vga_ram[i * 32 * 4 + j * 4 + 2] = vgafont16[i * 16 + j];
+        // Seed all eight VGA character maps with the built-in 8x16 font.
+        for (let map = 0; map < 8; map++) {
+            const mapBase = map * 8192 * 4;
+            for (let i = 0; i < 256; i++) {
+                for (let j = 0; j < 16; j++) {
+                    this.vga_ram[mapBase + i * 32 * 4 + j * 4 + 2] = vgafont16[i * 16 + j];
+                }
             }
         }
     }
@@ -887,9 +890,7 @@ export class VgaCard extends AdapterCard {
     renderTextMode(ctx, canvasW, canvasH) {
         this.updatePalette16(this.last_palette);
 
-        const v = this.sr[0x03];
-        const fontBase0 = (((v >>> 4) & 1) | ((v << 1) & 6)) * 8192 * 4 + 2;
-        const fontBase1 = (((v >>> 5) & 1) | ((v >> 1) & 6)) * 8192 * 4 + 2;
+        const [fontBase0, fontBase1] = this.getTextFontBases();
 
         const line_offset = (this.cr[0x13] << 3);
         const start_addr = this.cr[0x0d] | (this.cr[0x0c] << 8);
@@ -980,6 +981,16 @@ export class VgaCard extends AdapterCard {
             ctx.imageSmoothingEnabled = false;
             ctx.drawImage(this.tempCanvas, 0, 0, canvasW, canvasH);
         }
+    }
+
+    getTextFontBases() {
+        const characterMap = this.sr[0x03];
+        const mapA = (characterMap & 0x03) | ((characterMap & 0x10) >> 2);
+        const mapB = ((characterMap >> 2) & 0x03) | ((characterMap & 0x20) >> 3);
+        return [
+            mapA * 8192 * 4 + 2,
+            mapB * 8192 * 4 + 2
+        ];
     }
 
     renderGraphicsMode(ctx, canvasW, canvasH) {

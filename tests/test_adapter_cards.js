@@ -51,6 +51,17 @@ assert.equal(bus.memRead8(0xA0000), 0xBE, 'Reading 0xA0000 with Read Map=2 shoul
 // 3. Test Swapping EGA for VGA Card & RAMDAC 256-color Palette (0x3C8 / 0x3C9)
 const vga = new VgaCard();
 bus.installCard(1, vga);
+vga.sr[0x03] = 0x02;
+assert.deepEqual(
+    vga.getTextFontBases(),
+    [0x10002, 0x00002],
+    'VGA character-map register should select font A from bits 0-1 and font B from bits 2-3'
+);
+assert.equal(
+    vga.vga_ram[0x10002 + 0x41 * 32 * 4],
+    vga.vga_ram[0x00002 + 0x41 * 32 * 4],
+    'All VGA character maps should include the fallback font'
+);
 bus.ioWrite(0x3C8, 64); // Write DAC color index 64
 bus.ioWrite(0x3C9, 63); // R = max (6-bit)
 bus.ioWrite(0x3C9, 32); // G = mid

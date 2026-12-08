@@ -187,7 +187,7 @@ body {
     display: flex;
     flex-direction: column;
     align-items: center;
-    max-width: 880px;
+    max-width: min(1080px, calc(100vw - 48px));
     width: 100%;
 }
 
@@ -205,13 +205,24 @@ body {
 
 #screen {
     width: 100%;
-    max-width: 760px;
+    max-width: none;
     aspect-ratio: 4 / 3;
     background: #000000;
+    border: 3px solid #080a0d;
     border-radius: 10px;
     cursor: default;
     display: block;
     box-shadow: 0 0 20px rgba(0, 255, 102, 0.08);
+}
+
+#screen:fullscreen {
+    width: 100vw;
+    height: 100vh;
+    max-width: none;
+    aspect-ratio: auto;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
 }
 
 .monitor-control-strip {
@@ -270,6 +281,18 @@ body {
     background: #163826;
     border-color: var(--accent-green);
     color: var(--accent-green);
+}
+
+.btn-crt-icon {
+    box-sizing: border-box;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    line-height: 1;
+    font-size: 15px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
 }
 
 /* ==========================================================================

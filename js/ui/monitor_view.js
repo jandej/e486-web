@@ -83,8 +83,7 @@ export class MonitorView {
         const btnFullscreen = document.getElementById('btn-fullscreen');
         if (btnFullscreen) {
             btnFullscreen.addEventListener('click', () => {
-                const bezel = document.getElementById('monitor-bezel');
-                if (bezel.requestFullscreen) bezel.requestFullscreen();
+                if (this.canvas.requestFullscreen) this.canvas.requestFullscreen();
             });
         }
 
@@ -306,7 +305,11 @@ export class MonitorView {
             this.updateRecordingStatus();
             this.recordingTimer = window.setInterval(() => this.updateRecordingStatus(), 1000);
             const button = document.getElementById('btn-crt-record');
-            if (button) button.textContent = '⏹️ Stop';
+            if (button) {
+                button.textContent = '⏹';
+                button.title = 'Stop and save WebM recording';
+                button.setAttribute('aria-label', 'Stop and save WebM recording');
+            }
         } catch (err) {
             this.setCaptureStatus(`Could not start recording: ${err.message}`, true);
             this.resetRecordingUi();
@@ -344,7 +347,11 @@ export class MonitorView {
         this.recordingVideoTracks.forEach(track => track.stop());
         this.recordingVideoTracks = [];
         const button = document.getElementById('btn-crt-record');
-        if (button) button.textContent = '⏺️ Record';
+        if (button) {
+            button.textContent = '⏺';
+            button.title = 'Start WebM recording';
+            button.setAttribute('aria-label', 'Start WebM recording');
+        }
     }
 
     renderSaveStateTray(slots, currentSlot = 1) {
