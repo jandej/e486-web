@@ -12,6 +12,11 @@ export class MonitorView {
         this.container = document.getElementById('tab-monitor');
         this.canvas = document.getElementById('screen');
         this.crtRenderer = app.crtRenderer;
+        this.mediaRecorder = null;
+        this.recordingChunks = [];
+        this.recordingStartedAt = 0;
+        this.recordingTimer = null;
+        this.recordingVideoTracks = [];
 
         this.initControls();
         this.initKeyMapping();
@@ -80,6 +85,22 @@ export class MonitorView {
             btnFullscreen.addEventListener('click', () => {
                 const bezel = document.getElementById('monitor-bezel');
                 if (bezel.requestFullscreen) bezel.requestFullscreen();
+            });
+        }
+
+        const btnScreenshot = document.getElementById('btn-crt-screenshot');
+        if (btnScreenshot) {
+            btnScreenshot.addEventListener('click', () => this.saveScreenshot());
+        }
+
+        const btnRecord = document.getElementById('btn-crt-record');
+        if (btnRecord) {
+            btnRecord.addEventListener('click', () => {
+                if (this.mediaRecorder?.state === 'recording') {
+                    this.stopRecording();
+                } else {
+                    this.startRecording();
+                }
             });
         }
 
@@ -209,6 +230,121 @@ export class MonitorView {
         });
 
         updateCaptureStatus();
+    }
+
+    setCaptureStatus(message, isError = false) {
+        const status = document.getElementById('crt-capture-status');
+        if (!status) return;
+        status.textContent = message;
+        status.style.color = isError ? 'var(--accent-red)' : 'var(--text-muted)';
+    }
+
+    captureFilename(extension) {
+        const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+        return `retro486-${timestamp}.${extension}`;
+    }
+
+    downloadCapture(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+    }
+
+    saveScreenshot() {
+        if (!this.canvas?.toBlob) {
+            this.setCaptureStatus('PNG capture is not supported by this browser.', true);
+            return;
+        }
+        this.canvas.toBlob((blob) => {
+            if (!blob) {
+                this.setCaptureStatus('Could not create the PNG screenshot.', true);
+                return;
+            }
+            this.downloadCapture(blob, this.captureFilename('png'));
+            this.setCaptureStatus('PNG screenshot saved.');
+        }, 'image/png');
+    }
+
+    startRecording() {
+        if (!this.canvas?.captureStream || typeof MediaRecorder === 'undefined') {
+            this.setCaptureStatus('WebM recording is not supported by this browser.', true);
+            return;
+        }
+
+        this.app.audioEngine.ensureContext();
+        const videoStream = this.canvas.captureStream(30);
+        this.recordingVideoTracks = videoStream.getVideoTracks();
+        const tracks = [...this.recordingVideoTracks];
+        const audioStream = this.app.audioEngine.getCaptureStream();
+        if (audioStream) tracks.push(...audioStream.getAudioTracks());
+
+        const preferredTypes = [
+            'video/webm;codecs=vp9,opus',
+            'video/webm;codecs=vp8,opus',
+            'video/webm'
+        ];
+        const mimeType = preferredTypes.find(type => MediaRecorder.isTypeSupported(type));
+
+        try {
+            this.recordingChunks = [];
+            this.mediaRecorder = new MediaRecorder(new MediaStream(tracks), mimeType ? { mimeType } : undefined);
+            this.mediaRecorder.addEventListener('dataavailable', (event) => {
+                if (event.data.size > 0) this.recordingChunks.push(event.data);
+            });
+            this.mediaRecorder.addEventListener('stop', () => this.saveRecording());
+            this.mediaRecorder.addEventListener('error', () => {
+                this.setCaptureStatus('Recording failed.', true);
+                this.resetRecordingUi();
+            });
+            this.recordingStartedAt = performance.now();
+            this.mediaRecorder.start(1000);
+            this.updateRecordingStatus();
+            this.recordingTimer = window.setInterval(() => this.updateRecordingStatus(), 1000);
+            const button = document.getElementById('btn-crt-record');
+            if (button) button.textContent = '⏹️ Stop';
+        } catch (err) {
+            this.setCaptureStatus(`Could not start recording: ${err.message}`, true);
+            this.resetRecordingUi();
+        }
+    }
+
+    stopRecording() {
+        if (this.mediaRecorder?.state === 'recording') this.mediaRecorder.stop();
+    }
+
+    updateRecordingStatus() {
+        const seconds = Math.floor((performance.now() - this.recordingStartedAt) / 1000);
+        this.setCaptureStatus(`Recording WebM${this.app.audioEngine.getCaptureStream() ? ' + audio' : ''} · ${seconds}s`);
+    }
+
+    saveRecording() {
+        const type = this.mediaRecorder?.mimeType || 'video/webm';
+        const blob = new Blob(this.recordingChunks, { type });
+        if (blob.size > 0) {
+            this.downloadCapture(blob, this.captureFilename('webm'));
+            this.setCaptureStatus(`WebM recording saved (${Math.ceil(blob.size / 1024)} KB).`);
+        } else {
+            this.setCaptureStatus('Recording produced no data.', true);
+        }
+        this.resetRecordingUi();
+    }
+
+    resetRecordingUi() {
+        if (this.recordingTimer) {
+            window.clearInterval(this.recordingTimer);
+            this.recordingTimer = null;
+        }
+        this.mediaRecorder = null;
+        this.recordingChunks = [];
+        this.recordingVideoTracks.forEach(track => track.stop());
+        this.recordingVideoTracks = [];
+        const button = document.getElementById('btn-crt-record');
+        if (button) button.textContent = '⏺️ Record';
     }
 
     renderSaveStateTray(slots, currentSlot = 1) {

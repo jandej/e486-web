@@ -8,6 +8,7 @@ export class AudioEngine {
     constructor() {
         this.ctx = null;
         this.masterGain = null;
+        this.captureDestination = null;
         this.isMuted = false;
         this.volume = 0.8;
     }
@@ -26,6 +27,16 @@ export class AudioEngine {
             this.ctx.resume();
         }
         return this.ctx;
+    }
+
+    getCaptureStream() {
+        this.ensureContext();
+        if (!this.ctx || !this.masterGain || !this.ctx.createMediaStreamDestination) return null;
+        if (!this.captureDestination) {
+            this.captureDestination = this.ctx.createMediaStreamDestination();
+            this.masterGain.connect(this.captureDestination);
+        }
+        return this.captureDestination.stream;
     }
 
     setVolume(vol) {
