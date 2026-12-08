@@ -396,6 +396,26 @@
                                 <button id="btn-create-blank-hdd">➕ Format New C: Drive</button>
                             </div>
                         </div>
+
+                        <div class="inspector-card">
+                            <div class="inspector-header">
+                                <span class="badge">FAT FILE TOOLS</span>
+                                <h4>Import & Extract Root Files</h4>
+                            </div>
+                            <p class="inspector-desc">Inject 8.3 DOS filenames into, or extract files from, mounted FAT12/FAT16 media.</p>
+                            <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                                <select id="fat-drive-select" class="retro-select">
+                                    <option value="fddA">Drive A: (Floppy)</option>
+                                    <option value="hddC">Drive C: (Hard Disk)</option>
+                                </select>
+                                <label class="btn-small btn-accent" style="cursor:pointer; border-radius:4px;">
+                                    ➕ Import Files <input id="file-import-fat" type="file" multiple style="display:none">
+                                </label>
+                                <button id="btn-refresh-fat-files" class="btn-small">↻ Refresh</button>
+                            </div>
+                            <div id="fat-file-status" class="inspector-desc" style="margin:10px 0 4px;">Select a mounted FAT12/FAT16 drive.</div>
+                            <div id="fat-file-list" style="font-family:monospace; font-size:12px; max-height:180px; overflow:auto;"></div>
+                        </div>
                     </div>
                 </div>
 

@@ -4,6 +4,8 @@
  * including drag-and-drop mounting, ejecting, bundled disk library, blank image creation, and disk export.
  */
 
+import { FatVolume } from '../fat_volume.js';
+
 export class StorageView {
     constructor(app) {
         this.app = app;
@@ -189,6 +191,27 @@ export class StorageView {
                     this.downloadDiskImage(card.drives.hddC.data, card.drives.hddC.name || 'hdd_c.img');
                 }
             });
+        }
+
+        const fatDriveSelect = document.getElementById('fat-drive-select');
+        if (fatDriveSelect) {
+            fatDriveSelect.addEventListener('change', () => this.renderFatFileList());
+        }
+
+        const fatImport = document.getElementById('file-import-fat');
+        if (fatImport) {
+            fatImport.addEventListener('change', async (e) => {
+                try {
+                    await this.importFatFiles(Array.from(e.target.files || []));
+                } finally {
+                    fatImport.value = '';
+                }
+            });
+        }
+
+        const btnRefreshFat = document.getElementById('btn-refresh-fat-files');
+        if (btnRefreshFat) {
+            btnRefreshFat.addEventListener('click', () => this.renderFatFileList());
         }
     }
 
@@ -500,6 +523,89 @@ export class StorageView {
         a.click();
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
+    }
+
+    getFatDrive() {
+        const driveKey = document.getElementById('fat-drive-select')?.value || 'fddA';
+        const drive = this.getStorageCard()?.drives[driveKey];
+        if (!drive?.mounted || !drive.data) throw new Error(`${driveKey === 'fddA' ? 'Drive A:' : 'Drive C:'} has no mounted image.`);
+        return { driveKey, drive };
+    }
+
+    setFatStatus(message, isError = false) {
+        const status = document.getElementById('fat-file-status');
+        if (!status) return;
+        status.textContent = message;
+        status.style.color = isError ? 'var(--accent-red)' : 'var(--text-muted)';
+    }
+
+    async importFatFiles(files) {
+        if (!files.length) return;
+        try {
+            const { driveKey, drive } = this.getFatDrive();
+            const volume = FatVolume.open(drive.data);
+            const imported = [];
+            for (const file of files) {
+                imported.push(volume.writeFile(file.name, new Uint8Array(await file.arrayBuffer())));
+            }
+            drive.dirty = true;
+            this.persistMountedDrive(driveKey, drive.data.buffer, drive.name);
+            this.refreshDriveStatus();
+            this.renderFatFileList();
+            this.setFatStatus(`Imported ${imported.join(', ')} into ${volume.type}.`);
+        } catch (err) {
+            this.setFatStatus(err.message, true);
+        }
+    }
+
+    renderFatFileList() {
+        const list = document.getElementById('fat-file-list');
+        if (!list) return;
+        list.innerHTML = '';
+
+        try {
+            const { drive, driveKey } = this.getFatDrive();
+            const volume = FatVolume.open(drive.data);
+            const files = volume.listFiles();
+            if (!files.length) {
+                list.textContent = 'No root-directory files.';
+            } else {
+                for (const file of files) {
+                    const row = document.createElement('div');
+                    row.style.cssText = 'display:flex; justify-content:space-between; gap:8px; align-items:center; padding:4px 0; border-bottom:1px solid var(--border-color);';
+                    const name = document.createElement('span');
+                    name.textContent = `${file.name}${file.isDirectory ? ' <DIR>' : ` (${file.size.toLocaleString()} bytes)`}`;
+                    row.appendChild(name);
+                    if (!file.isDirectory) {
+                        const btn = document.createElement('button');
+                        btn.className = 'btn-small';
+                        btn.textContent = '⬇️ Extract';
+                        btn.addEventListener('click', () => {
+                            this.downloadFatFile(volume, file);
+                        });
+                        row.appendChild(btn);
+                    }
+                    list.appendChild(row);
+                }
+            }
+            this.setFatStatus(`${driveKey === 'fddA' ? 'Drive A:' : 'Drive C:'} ${volume.type} root directory.`);
+        } catch (err) {
+            this.setFatStatus(err.message, true);
+        }
+    }
+
+    downloadFatFile(volume, file) {
+        try {
+            const blob = new Blob([volume.readFile(file)], { type: 'application/octet-stream' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = file.name;
+            link.click();
+            URL.revokeObjectURL(url);
+        } catch (err) {
+            this.setFatStatus(err.message, true);
+        }
     }
 
     refreshDriveStatus() {

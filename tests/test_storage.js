@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { RetroBus } from '../js/retro_bus.js';
 import { MultiIOCard } from '../js/cards/multio_card.js';
+import { FatVolume } from '../js/fat_volume.js';
 
 console.log('Running Storage & Disk Controller Tests...');
 
@@ -12,7 +13,66 @@ const bus = new RetroBus(16);
 const mio = new MultiIOCard();
 bus.installCard(3, mio);
 
-// 1. Test Floppy Drive A: Mount & Eject
+function createFat12Image() {
+    const data = new Uint8Array(1474560);
+    const view = new DataView(data.buffer);
+    data[0] = 0xEB;
+    view.setUint16(11, 512, true);
+    data[13] = 1;
+    view.setUint16(14, 1, true);
+    data[16] = 2;
+    view.setUint16(17, 224, true);
+    view.setUint16(19, 2880, true);
+    view.setUint16(22, 9, true);
+    data[510] = 0x55;
+    data[511] = 0xAA;
+    data[512] = data[512 + 9 * 512] = 0xF0;
+    data[513] = data[513 + 9 * 512 + 1] = 0xFF;
+    data[514] = data[514 + 9 * 512 + 2] = 0xFF;
+    return data;
+}
+
+function createPartitionedFat16Image() {
+    const data = new Uint8Array(4 * 1024 * 1024);
+    const view = new DataView(data.buffer);
+    const boot = 512;
+    data[0x1BE + 4] = 0x06;
+    view.setUint32(0x1BE + 8, 1, true);
+    view.setUint32(0x1BE + 12, data.length / 512 - 1, true);
+    data[510] = 0x55;
+    data[511] = 0xAA;
+    data[boot] = 0xEB;
+    view.setUint16(boot + 11, 512, true);
+    data[boot + 13] = 1;
+    view.setUint16(boot + 14, 1, true);
+    data[boot + 16] = 2;
+    view.setUint16(boot + 17, 512, true);
+    view.setUint16(boot + 19, data.length / 512 - 1, true);
+    view.setUint16(boot + 22, 32, true);
+    data[boot + 510] = 0x55;
+    data[boot + 511] = 0xAA;
+    const fat1 = boot + 512;
+    const fat2 = fat1 + 32 * 512;
+    data[fat1] = data[fat2] = 0xF8;
+    data[fat1 + 1] = data[fat2 + 1] = 0xFF;
+    data[fat1 + 2] = data[fat2 + 2] = 0xFF;
+    data[fat1 + 3] = data[fat2 + 3] = 0xFF;
+    return data;
+}
+
+// 1. Test FAT12 and MBR-partitioned FAT16 root-file import and extraction.
+const fat12 = FatVolume.open(createFat12Image());
+assert.equal(fat12.type, 'FAT12', '1.44 MB floppy image should be detected as FAT12');
+fat12.writeFile('HELLO.TXT', new TextEncoder().encode('Hello from Retro486'));
+assert.deepEqual(new TextDecoder().decode(fat12.readFile(fat12.listFiles()[0])), 'Hello from Retro486', 'FAT12 file should round-trip');
+
+const fat16 = FatVolume.open(createPartitionedFat16Image());
+assert.equal(fat16.type, 'FAT16', 'partitioned IDE image should be detected as FAT16');
+const fat16Data = Uint8Array.from({ length: 700 }, (_, i) => i & 0xFF);
+fat16.writeFile('DATA.BIN', fat16Data);
+assert.deepEqual(fat16.readFile(fat16.listFiles()[0]), fat16Data, 'FAT16 multi-cluster file should round-trip');
+
+// 2. Test Floppy Drive A: Mount & Eject
 const floppyBuf = new ArrayBuffer(1474560);
 const floppyView = new Uint8Array(floppyBuf);
 floppyView[0] = 0xEB;
