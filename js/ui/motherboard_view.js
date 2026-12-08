@@ -57,7 +57,7 @@ export class MotherboardView {
             if (card) {
                 const visual = card.getPcbVisualData();
                 const chipsHtml = (visual.chips || []).map(c =>
-                    `<span class="card-chip" title="${c.name}">${c.name}</span>`
+                    `<span class="card-chip"${c.liveValue ? ` data-live-value="${c.liveValue}"` : ''} title="${c.name}">${c.name}</span>`
                 ).join('');
                 const ledsHtml = (visual.leds || []).map(l =>
                     `<span class="card-led-badge"><span class="led ${l.active ? 'active' : ''}" style="--led-on:${l.color}"></span> ${l.name}</span>`
@@ -251,13 +251,40 @@ export class MotherboardView {
         // POST 7-segment display
         const postEl = document.getElementById('mb-post-hex');
         if (postEl) {
-            postEl.textContent = act.postCode.toString(16).toUpperCase().padStart(2, '0');
+            this.renderPostCode(postEl, act.postCode);
+        }
+
+        const postCard = Array.from({ length: 6 }, (_, index) => this.app.bus.getCard(index + 1))
+            .find(card => card?.id === 'post_card');
+        if (postCard) {
+            const code = postCard.getHexCode();
+            document.querySelectorAll('[data-live-value="post-code"]').forEach(el => {
+                el.textContent = `[ ${code} ] 7-SEG`;
+                el.title = postCard.getDescription();
+            });
         }
 
         // IRQ 0-15 LEDs
         for (let i = 0; i < 16; i++) {
             this.setLed(`led-irq-${i}`, act.irqStates[i] > 0);
         }
+    }
+
+    renderPostCode(display, code) {
+        const segmentsByHex = {
+            0: 'abcdef', 1: 'bc', 2: 'abdeg', 3: 'abcdg',
+            4: 'bcfg', 5: 'acdfg', 6: 'acdefg', 7: 'abc',
+            8: 'abcdefg', 9: 'abcdfg', A: 'abcefg', B: 'cdefg',
+            C: 'adef', D: 'bcdeg', E: 'adefg', F: 'aefg'
+        };
+        const hex = (code & 0xFF).toString(16).toUpperCase().padStart(2, '0');
+        display.setAttribute('aria-label', `POST code ${hex}`);
+        display.querySelectorAll('[data-post-digit]').forEach((digit, index) => {
+            const enabled = segmentsByHex[hex[index]];
+            digit.querySelectorAll('[data-segment]').forEach(segment => {
+                segment.classList.toggle('active', enabled.includes(segment.dataset.segment));
+            });
+        });
     }
 
     setLed(id, active) {

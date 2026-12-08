@@ -85,6 +85,7 @@ const post = new PostDiagnosticCard();
 bus.installCard(4, post);
 bus.ioWrite(0x80, 0x28);
 assert.equal(post.getHexCode(), '28', 'POST card should display hex code 28');
+assert.equal(bus.busActivity.postCode, 0x28, 'Motherboard POST display should receive the port 0x80 code');
 
 // 6. Test User-Defined Custom Adapter Card in Slot 6
 const customCard = new AdapterCard({

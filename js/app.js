@@ -48,6 +48,7 @@ export class Retro486App {
         this.customCardsCatalog = [];
         this.activeVideoCard = null;
         this.paused = true; // Unpaused once BIOS & boot images finish loading
+        this.bootSequenceId = 0;
 
         this.saveStateManager = new SaveStateManager(this);
         this.cyclesPerFrame = 120000;
@@ -468,9 +469,15 @@ export class Retro486App {
     }
 
     rebootSystem() {
-        this.paused = false;
+        const sequenceId = ++this.bootSequenceId;
+        this.paused = true;
         const pauseBtn = document.getElementById('btn-sys-pause');
-        if (pauseBtn) pauseBtn.textContent = '⏸️ Pause CPU';
+        const stepBtn = document.getElementById('btn-sys-step');
+        if (pauseBtn) {
+            pauseBtn.textContent = '⏳ POST Running';
+            pauseBtn.disabled = true;
+        }
+        if (stepBtn) stepBtn.disabled = true;
 
         if (this.crtRenderer) {
             this.crtRenderer.powerTransition = 0.12;
@@ -481,30 +488,37 @@ export class Retro486App {
 
         // Clear conventional & upper memory below ROMs so cold reset starts clean
         this.bus.ram.fill(0, 0, 0xc0000);
-
-        // Reset motherboard chipset, PIC, PIT, KBC, and expansion cards
         this.bus.onHardwareReset();
+        this.bus.ioWrite(0x80, 0x06);
 
-        // Restore pristine SeaBIOS (0xE0000-0xFFFFF) and VGA BIOS (0xC0000) into physical RAM
-        this.bios.install();
+        const stage = (delay, code, operation) => {
+            window.setTimeout(() => {
+                if (sequenceId !== this.bootSequenceId) return;
+                operation();
+                this.bus.ioWrite(0x80, code);
+            }, delay);
+        };
 
-        // Sync CMOS NVRAM drive geometry with currently mounted floppies & hard disks
-        const storage = this.getStorageCard();
-        if (storage && storage.syncCmos) {
-            storage.syncCmos();
-        }
-
-        // Reset 80486 CPU to F000:FFF0 (Real Mode)
-        this.cpu.reset();
-
-        if (this.motherboardView) {
-            this.motherboardView.updateLiveBusIndicators();
-            this.motherboardView.renderSlots();
-        }
-        if (this.systemView) {
-            this.systemView.updateDiagnostics();
-            this.systemView.renderMemoryDump();
-        }
+        stage(150, 0x0A, () => {});
+        stage(300, 0x20, () => this.bios.install());
+        stage(450, 0x50, () => {
+            const storage = this.getStorageCard();
+            if (storage && storage.syncCmos) storage.syncCmos();
+        });
+        stage(600, 0x60, () => {
+            this.cpu.reset();
+            this.paused = false;
+            if (pauseBtn) {
+                pauseBtn.textContent = '⏸️ Pause CPU';
+                pauseBtn.disabled = false;
+            }
+            if (stepBtn) stepBtn.disabled = false;
+            if (this.motherboardView) this.motherboardView.renderSlots();
+            if (this.systemView) {
+                this.systemView.updateDiagnostics();
+                this.systemView.renderMemoryDump();
+            }
+        });
     }
 
     /* ======================================================================

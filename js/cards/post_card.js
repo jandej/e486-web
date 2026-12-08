@@ -80,7 +80,7 @@ export class PostDiagnosticCard extends AdapterCard {
             pcbColor: this.pcbColor,
             chips: [
                 { name: 'GAL22V10 PLD', x: 25, y: 15, w: 35, h: 25 },
-                { name: `[ ${this.getHexCode()} ] 7-SEG`, x: 70, y: 15, w: 45, h: 30 }
+                { name: `[ ${this.getHexCode()} ] 7-SEG`, liveValue: 'post-code', x: 70, y: 15, w: 45, h: 30 }
             ],
             leds: [
                 { name: 'RST', active: this.currentCode === 0, color: '#ff0000' },
