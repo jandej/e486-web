@@ -1068,12 +1068,29 @@ export class RetroBus {
     }
 
     /* ======================================================================
-     * CHIPSET: DUAL 8237 DMA CONTROLLERS
+     * CHIPSET: DUAL 8237A DMA CONTROLLERS (8-BIT CH 0-3 & 16-BIT CH 4-7)
      * ====================================================================== */
+
+    createDmaChannel() {
+        return {
+            baseAddr: 0,
+            currAddr: 0,
+            baseCount: 0,
+            currCount: 0,
+            page: 0,
+            mode: 0,
+            mask: true,
+            request: false
+        };
+    }
 
     initDMA() {
         this.dma = {
-            channels: new Array(8).fill(null).map(() => ({ addr: 0, count: 0, page: 0, mask: true }))
+            channels: new Array(8).fill(null).map(() => this.createDmaChannel()),
+            controllers: [
+                { flipFlop: false, status: 0, command: 0, temp: 0 },
+                { flipFlop: false, status: 0, command: 0, temp: 0 }
+            ]
         };
 
         const pagePorts = [0x87, 0x83, 0x81, 0x82, 0x8F, 0x8B, 0x89, 0x8A];
@@ -1082,14 +1099,211 @@ export class RetroBus {
             this.ioWriters[port] = (_, val) => { this.dma.channels[idx].page = val & 0xff; };
         });
 
+        // Master 8237 (Channels 0-3, ports 0x00..0x0F)
         for (let p = 0x00; p <= 0x0f; p++) {
-            this.ioReaders[p] = () => 0x00;
-            this.ioWriters[p] = () => {};
+            const reg = p - 0x00;
+            this.ioReaders[p] = () => this.dmaReadReg(0, reg);
+            this.ioWriters[p] = (_, val) => this.dmaWriteReg(0, reg, val & 0xff);
         }
+
+        // Slave 8237 (Channels 4-7, ports 0xC0..0xDF, 16-bit spaced by 2)
         for (let p = 0xc0; p <= 0xdf; p++) {
-            this.ioReaders[p] = () => 0x00;
-            this.ioWriters[p] = () => {};
+            const reg = (p - 0xc0) >> 1;
+            this.ioReaders[p] = () => this.dmaReadReg(1, reg);
+            this.ioWriters[p] = (_, val) => this.dmaWriteReg(1, reg, val & 0xff);
         }
+    }
+
+    resetDMA() {
+        if (!this.dma) return;
+        for (const ch of this.dma.channels) {
+            ch.baseAddr = 0;
+            ch.currAddr = 0;
+            ch.baseCount = 0;
+            ch.currCount = 0;
+            ch.mode = 0;
+            ch.mask = true;
+            ch.request = false;
+        }
+        for (const ctrl of this.dma.controllers) {
+            ctrl.flipFlop = false;
+            ctrl.status = 0;
+            ctrl.command = 0;
+            ctrl.temp = 0;
+        }
+    }
+
+    dmaReadReg(ctrlIdx, reg) {
+        const ctrl = this.dma.controllers[ctrlIdx];
+        const baseCh = ctrlIdx * 4;
+
+        if (reg < 8) {
+            const ch = this.dma.channels[baseCh + (reg >> 1)];
+            const word = (reg & 1) ? ch.currCount : ch.currAddr;
+            const shift = ctrl.flipFlop ? 8 : 0;
+            ctrl.flipFlop = !ctrl.flipFlop;
+            return (word >> shift) & 0xff;
+        }
+
+        switch (reg) {
+            case 0x08: { // Status Register (TC bits cleared on read)
+                const st = ctrl.status;
+                ctrl.status &= ~0x0f;
+                return st;
+            }
+            case 0x0D: // Temporary Register
+                return ctrl.temp;
+            case 0x0F: { // All Mask Bits
+                let maskByte = 0;
+                for (let i = 0; i < 4; i++) {
+                    if (this.dma.channels[baseCh + i].mask) maskByte |= (1 << i);
+                }
+                return maskByte;
+            }
+            default:
+                return 0xff;
+        }
+    }
+
+    dmaWriteReg(ctrlIdx, reg, val) {
+        const ctrl = this.dma.controllers[ctrlIdx];
+        const baseCh = ctrlIdx * 4;
+
+        if (reg < 8) {
+            const ch = this.dma.channels[baseCh + (reg >> 1)];
+            const isCount = (reg & 1) !== 0;
+            if (!ctrl.flipFlop) {
+                if (isCount) {
+                    ch.baseCount = (ch.baseCount & 0xff00) | val;
+                    ch.currCount = (ch.currCount & 0xff00) | val;
+                } else {
+                    ch.baseAddr = (ch.baseAddr & 0xff00) | val;
+                    ch.currAddr = (ch.currAddr & 0xff00) | val;
+                }
+            } else {
+                if (isCount) {
+                    ch.baseCount = (ch.baseCount & 0x00ff) | (val << 8);
+                    ch.currCount = (ch.currCount & 0x00ff) | (val << 8);
+                } else {
+                    ch.baseAddr = (ch.baseAddr & 0x00ff) | (val << 8);
+                    ch.currAddr = (ch.currAddr & 0x00ff) | (val << 8);
+                }
+            }
+            ctrl.flipFlop = !ctrl.flipFlop;
+            return;
+        }
+
+        switch (reg) {
+            case 0x08: // Command Register
+                ctrl.command = val;
+                break;
+            case 0x09: { // Request Register
+                const ch = this.dma.channels[baseCh + (val & 0x03)];
+                ch.request = !!(val & 0x04);
+                break;
+            }
+            case 0x0A: { // Single Channel Mask Bit
+                const ch = this.dma.channels[baseCh + (val & 0x03)];
+                ch.mask = !!(val & 0x04);
+                break;
+            }
+            case 0x0B: { // Mode Register
+                const ch = this.dma.channels[baseCh + (val & 0x03)];
+                ch.mode = val;
+                break;
+            }
+            case 0x0C: // Clear Byte Pointer Flip-Flop
+                ctrl.flipFlop = false;
+                break;
+            case 0x0D: // Master Clear
+                ctrl.flipFlop = false;
+                ctrl.status = 0;
+                ctrl.command = 0;
+                for (let i = 0; i < 4; i++) {
+                    this.dma.channels[baseCh + i].mask = true;
+                }
+                break;
+            case 0x0E: // Clear Mask Register
+                for (let i = 0; i < 4; i++) {
+                    this.dma.channels[baseCh + i].mask = false;
+                }
+                break;
+            case 0x0F: // Write All Mask Bits
+                for (let i = 0; i < 4; i++) {
+                    this.dma.channels[baseCh + i].mask = !!(val & (1 << i));
+                }
+                break;
+        }
+    }
+
+    /**
+     * Transfer `transferCount` DMA units (bytes for ch 0-3, 16-bit words for ch 4-7)
+     * from physical RAM to a peripheral (device read / memory-to-I/O).
+     */
+    dmaTransferBlock(chNum, transferCount) {
+        if (!this.dma || chNum < 0 || chNum >= 8 || transferCount <= 0) {
+            return { bytes: new Uint8Array(0), transfersDone: 0, tc: false };
+        }
+
+        const ch = this.dma.channels[chNum];
+        const ctrlIdx = chNum >= 4 ? 1 : 0;
+        const ctrl = this.dma.controllers[ctrlIdx];
+        const is16Bit = chNum >= 4;
+        const stepBytes = is16Bit ? 2 : 1;
+
+        if (ch.mask) {
+            return { bytes: new Uint8Array(0), transfersDone: 0, tc: false };
+        }
+
+        const out = new Uint8Array(transferCount * stepBytes);
+        const decrement = (ch.mode & 0x20) !== 0;
+        const autoInit = (ch.mode & 0x10) !== 0;
+        const addrDelta = decrement ? -1 : 1;
+
+        let transfersDone = 0;
+        let tcHit = false;
+
+        for (let i = 0; i < transferCount; i++) {
+            const physAddr = is16Bit
+                ? (((ch.page & 0xfe) << 16) | ((ch.currAddr << 1) & 0x1fffe)) >>> 0
+                : (((ch.page & 0xff) << 16) | (ch.currAddr & 0xffff)) >>> 0;
+
+            const outOffset = i * stepBytes;
+            if (is16Bit) {
+                const lo = physAddr < this.ramSizeBytes ? this.ram[physAddr] : 0;
+                const hi = (physAddr + 1) < this.ramSizeBytes ? this.ram[physAddr + 1] : 0;
+                out[outOffset] = lo;
+                out[outOffset + 1] = hi;
+            } else {
+                out[outOffset] = physAddr < this.ramSizeBytes ? this.ram[physAddr] : 0;
+            }
+
+            transfersDone++;
+            ch.currAddr = (ch.currAddr + addrDelta) & 0xffff;
+            ch.currCount = (ch.currCount - 1) & 0xffff;
+
+            if (ch.currCount === 0xffff) {
+                ctrl.status |= (1 << (chNum & 3));
+                tcHit = true;
+                if (autoInit) {
+                    ch.currAddr = ch.baseAddr;
+                    ch.currCount = ch.baseCount;
+                } else {
+                    ch.mask = true;
+                    break;
+                }
+            }
+        }
+
+        if (transfersDone > 0) {
+            this.busActivity.dmaStates[chNum] = 6;
+        }
+
+        return {
+            bytes: out.subarray(0, transfersDone * stepBytes),
+            transfersDone,
+            tc: tcHit
+        };
     }
 
     /* ======================================================================
@@ -1777,6 +1991,7 @@ export class RetroBus {
         this.bootStartTime = this.getUticks();
         this.picResetChip(this.pics[0], 0x08);
         this.picResetChip(this.pics[1], 0x70);
+        this.resetDMA();
         for (const slot of this.slots) {
             if (slot) slot.onReset();
         }
@@ -1848,7 +2063,11 @@ export class RetroBus {
                 mode: this.kbc.mode,
                 pending: this.kbc.pending
             },
-            serial: Object.assign({}, this.serial)
+            serial: Object.assign({}, this.serial),
+            dma: {
+                channels: this.dma.channels.map(ch => Object.assign({}, ch)),
+                controllers: this.dma.controllers.map(c => Object.assign({}, c))
+            }
         };
     }
 
@@ -1890,6 +2109,18 @@ export class RetroBus {
         }
         if (state.serial) {
             Object.assign(this.serial, state.serial);
+        }
+        if (state.dma) {
+            if (Array.isArray(state.dma.channels)) {
+                state.dma.channels.forEach((ch, idx) => {
+                    if (this.dma.channels[idx]) Object.assign(this.dma.channels[idx], ch);
+                });
+            }
+            if (Array.isArray(state.dma.controllers)) {
+                state.dma.controllers.forEach((c, idx) => {
+                    if (this.dma.controllers[idx]) Object.assign(this.dma.controllers[idx], c);
+                });
+            }
         }
     }
 }

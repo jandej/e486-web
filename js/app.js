@@ -525,16 +525,14 @@ export class Retro486App {
         if (!this.paused) {
             this.cpu.runBatch(this.cyclesPerFrame);
 
-            // Connect audio for installed audio cards if context is ready
-            if (this.audioEngine.ctx) {
-                for (let s = 1; s <= 6; s++) {
-                    const card = this.bus.getCard(s);
-                    if (card) {
-                        if (card.initAudio && !card.audioCtx) {
-                            card.initAudio(this.audioEngine.ctx, this.audioEngine.masterGain);
-                        }
-                        card.tick(this.cyclesPerFrame);
+            // Tick all installed cards (DMA, audio synthesis, timers) and hook WebAudio once ready
+            for (let s = 1; s <= 6; s++) {
+                const card = this.bus.getCard(s);
+                if (card) {
+                    if (this.audioEngine.ctx && card.initAudio && !card.audioCtx) {
+                        card.initAudio(this.audioEngine.ctx, this.audioEngine.masterGain);
                     }
+                    card.tick(this.cyclesPerFrame);
                 }
             }
         }
