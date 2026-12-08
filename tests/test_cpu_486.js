@@ -20,7 +20,20 @@ for (const sizeMb of [4, 16, 32, 64]) {
     assert.equal(ramBus.ramSizeBytes, sizeMb * 1024 * 1024, `${sizeMb} MB SIMM should allocate ${sizeMb} MB`);
 }
 
-// 2. Verify Reset State & BIOS Vector
+// 2. Verify PS/2 mouse packets follow the standard 3-byte stream protocol.
+const mouseBus = new RetroBus(4);
+mouseBus.ps2WriteMouse(0xF4);
+assert.equal(mouseBus.kbdReadData(), 0xFA, 'PS/2 mouse should acknowledge streaming enable');
+mouseBus.ps2PutMouse(-2, 3, 0x03);
+assert.equal(mouseBus.kbdReadData(), 0x1B, 'PS/2 status should include sync, left/right buttons, and X sign');
+assert.equal(mouseBus.kbdReadData(), 0xFE, 'PS/2 X delta should use two’s complement');
+assert.equal(mouseBus.kbdReadData(), 0x03, 'PS/2 Y delta should be preserved');
+mouseBus.ps2WriteMouse(0xF5);
+assert.equal(mouseBus.kbdReadData(), 0xFA, 'PS/2 mouse should acknowledge streaming disable');
+mouseBus.ps2PutMouse(1, 1, 0);
+assert.equal(mouseBus.kbc.mouse.queue.count, 0, 'Disabled PS/2 mouse should not queue movement packets');
+
+// 3. Verify Reset State & BIOS Vector
 assert.equal(cpu.segments[cpu.CS], 0xF000, 'CS should initialize to 0xF000');
 assert.equal(cpu.eip, 0xFFF0, 'EIP should initialize to 0xFFF0');
 assert.equal(bus.memRead8(0xFFFFE), 0xFC, 'IBM PC/AT 486 system model byte should be 0xFC');

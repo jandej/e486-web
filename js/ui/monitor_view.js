@@ -15,6 +15,7 @@ export class MonitorView {
 
         this.initControls();
         this.initKeyMapping();
+        this.initMouseInput();
     }
 
     initControls() {
@@ -65,9 +66,12 @@ export class MonitorView {
             });
         }
 
-        // Click monitor to resume audio context (no mouse pointer lock)
+        // Click monitor to resume audio context and capture PS/2 mouse input.
         this.canvas.addEventListener('click', () => {
             this.app.audioEngine.ensureContext();
+            if (this.canvas.requestPointerLock && document.pointerLockElement !== this.canvas) {
+                this.canvas.requestPointerLock();
+            }
         });
 
         // Fullscreen
@@ -149,6 +153,62 @@ export class MonitorView {
 
         // Initial tray render
         updateSaveStateUi(this.app.saveStateManager.slots, this.app.saveStateManager.currentSlot);
+    }
+
+    initMouseInput() {
+        if (!this.canvas || !('pointerLockElement' in document)) return;
+
+        this.mouseButtons = 0;
+        const buttonMasks = [0x01, 0x04, 0x02];
+        const isCaptured = () => document.pointerLockElement === this.canvas;
+        const updateCaptureStatus = () => {
+            const status = document.getElementById('mouse-capture-status');
+            if (status) {
+                status.textContent = isCaptured()
+                    ? '🖱 Mouse captured · Esc to release'
+                    : '🖱 Click CRT to capture mouse';
+            }
+        };
+        const sendPacket = (dx = 0, dy = 0) => {
+            if (isCaptured()) this.app.bus.ps2PutMouse(dx, dy, this.mouseButtons);
+        };
+
+        document.addEventListener('pointerlockchange', () => {
+            if (!isCaptured() && this.mouseButtons) {
+                this.mouseButtons = 0;
+                this.app.bus.ps2PutMouse(0, 0, 0);
+            }
+            updateCaptureStatus();
+            if (isCaptured()) sendPacket();
+        });
+
+        this.canvas.addEventListener('mousemove', (e) => {
+            if (!isCaptured()) return;
+            sendPacket(e.movementX, -e.movementY);
+        });
+
+        this.canvas.addEventListener('mousedown', (e) => {
+            const mask = buttonMasks[e.button];
+            if (mask === undefined) return;
+            this.mouseButtons |= mask;
+            if (isCaptured()) {
+                e.preventDefault();
+                sendPacket();
+            }
+        });
+
+        document.addEventListener('mouseup', (e) => {
+            const mask = buttonMasks[e.button];
+            if (mask === undefined) return;
+            this.mouseButtons &= ~mask;
+            if (isCaptured()) sendPacket();
+        });
+
+        this.canvas.addEventListener('contextmenu', (e) => {
+            if (isCaptured()) e.preventDefault();
+        });
+
+        updateCaptureStatus();
     }
 
     renderSaveStateTray(slots, currentSlot = 1) {

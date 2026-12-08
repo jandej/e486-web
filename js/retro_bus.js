@@ -1749,6 +1749,27 @@ export class RetroBus {
         }
     }
 
+    ps2PutMouse(dx, dy, buttons = 0) {
+        const s = this.kbc.mouse;
+        if (!(s.mouse_status & MOUSE_STATUS_ENABLED) || (s.mouse_status & MOUSE_STATUS_REMOTE)) return;
+
+        const rawDx = Number.isFinite(dx) ? Math.trunc(dx) : 0;
+        const rawDy = Number.isFinite(dy) ? Math.trunc(dy) : 0;
+        const packetDx = Math.max(-255, Math.min(255, rawDx));
+        const packetDy = Math.max(-255, Math.min(255, rawDy));
+
+        s.mouse_buttons = buttons & 0x07;
+        let status = 0x08 | s.mouse_buttons;
+        if (packetDx < 0) status |= 0x10;
+        if (packetDy < 0) status |= 0x20;
+        if (rawDx !== packetDx) status |= 0x40;
+        if (rawDy !== packetDy) status |= 0x80;
+
+        this.ps2Queue(s, status);
+        this.ps2Queue(s, packetDx);
+        this.ps2Queue(s, packetDy);
+    }
+
     queueKbdScancode(scancode) {
         this.ps2Queue(this.kbc.kbd, scancode & 0xff);
     }
