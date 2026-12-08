@@ -55,6 +55,9 @@ A 100% browser-based, dependency-free **Intel 80486DX2-66 PC, Motherboard & Modu
 - **Browser Persistence (`js/storage_cache.js`)**
   - Automatically caches ROMs, floppy images, custom uploaded `.img`/`.iso` files, and dirty DOS disk writes in browser `IndexedDB` + `localStorage`
   - Persists hardware setup (RAM size, CPU speed, CRT bezel effects, installed slot cards, and mounted drives) across browser reloads
+- **COM1 Serial Bridge**
+  - Exchange bytes between DOS software using COM1 (`3F8h`, IRQ 4) and the browser serial panel or a user-supplied WebSocket server.
+  - WebSocket binary frames contain raw serial bytes; incoming text frames are UTF-8 encoded. The panel is a plain-text monitor, not an ANSI terminal. Serial transfer is buffered rather than baud-rate timed.
 
 ## Quick Start
 

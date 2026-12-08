@@ -40,6 +40,7 @@
             <button class="nav-tab-btn" data-tab="tab-storage">💾 Storage Bay</button>
             <button class="nav-tab-btn" data-tab="tab-studio">🛠️ Custom Card Studio</button>
             <button class="nav-tab-btn" data-tab="tab-system">⚙️ System & Diagnostics</button>
+            <button class="nav-tab-btn" data-tab="tab-serial">COM1 Serial</button>
         </div>
 
         <div class="nav-actions-right">
@@ -601,6 +602,24 @@
             </div>
         </section>
 
+        <section id="tab-serial" class="tab-pane">
+            <div class="serial-panel">
+                <h2>COM1 Serial Bridge</h2>
+                <p>COM1 (3F8h, IRQ 4): guest output appears below and is sent to the connected WebSocket. Type in the input to send bytes to DOS.</p>
+                <div class="serial-connection">
+                    <label for="serial-url">WebSocket URL</label>
+                    <input id="serial-url" type="url" placeholder="wss://example.com/serial" autocomplete="off" spellcheck="false">
+                    <button id="serial-connect">Connect</button>
+                    <span id="serial-status" role="status">Disconnected</span>
+                </div>
+                <p>Binary WebSocket frames carry raw serial bytes; incoming text frames are encoded as UTF-8. Connect only to a trusted endpoint. A compatible WebSocket server is required.</p>
+                <label for="serial-output">Guest output (plain text; no ANSI terminal emulation)</label>
+                <pre id="serial-output" class="serial-output" tabindex="0"></pre>
+                <label for="serial-input">Send to COM1 (ASCII / byte values 0–255)</label>
+                <textarea id="serial-input" rows="2" placeholder="Type or paste here; Enter sends CR" spellcheck="false"></textarea>
+                <button id="serial-clear">Clear output</button>
+            </div>
+        </section>
     </main>
 
     <script type="module" src="js/app.js"></script>

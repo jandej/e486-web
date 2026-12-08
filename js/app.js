@@ -30,6 +30,7 @@ import { MotherboardView } from './ui/motherboard_view.js';
 import { StorageView } from './ui/storage_view.js';
 import { CardStudioView } from './ui/card_studio_view.js';
 import { SystemView } from './ui/system_view.js';
+import { SerialView } from './ui/serial_view.js';
 
 const RAM_SIZE_OPTIONS_MB = [4, 16, 32, 64];
 
@@ -61,6 +62,7 @@ export class Retro486App {
         this.storageView = new StorageView(this);
         this.cardStudioView = new CardStudioView(this);
         this.systemView = new SystemView(this);
+        this.serialView = new SerialView(this);
 
         this.initTabs();
         this.initTopToolbar();

@@ -1787,15 +1787,8 @@ export class RetroBus {
      * ====================================================================== */
 
     initSerial() {
-        this.serial = {
-            dll: 0,
-            dlh: 0,
-            lcr: 0,
-            ier: 0,
-            mcr: 0,
-            ioready: 0,
-            in: 0
-        };
+        this.serialTransmit = null;
+        this.resetSerial();
         for (let off = 0; off < 8; off++) {
             this.ioReaders[0x3f8 + off] = () => this.u8250Read(off);
             this.ioWriters[0x3f8 + off] = (_, val) => this.u8250Write(off, val);
@@ -1806,26 +1799,67 @@ export class RetroBus {
         }
     }
 
+    resetSerial() {
+        this.serial = {
+            dll: 0,
+            dlh: 0,
+            lcr: 0,
+            ier: 0,
+            mcr: 0,
+            fcr: 0,
+            scratch: 0,
+            rxQueue: [],
+            rxHead: 0,
+            overrun: false,
+            threPending: false
+        };
+        this.updateSerialIrq();
+    }
+
     u8250Read(off) {
         const u = this.serial;
         switch (off) {
             case 0:
                 if (u.lcr & 0x80) return u.dll;
-                u.ioready &= ~1;
-                return u.in;
+                if (u.rxHead >= u.rxQueue.length) return 0;
+                {
+                    const value = u.rxQueue[u.rxHead++];
+                    if (u.rxHead === u.rxQueue.length) {
+                        u.rxQueue = [];
+                        u.rxHead = 0;
+                    } else {
+                        this.i8259SetIrq(4, 0);
+                    }
+                    this.updateSerialIrq();
+                    return value;
+                }
             case 1:
                 if (u.lcr & 0x80) return u.dlh;
                 return u.ier;
-            case 2:
-                return (u.ier & u.ioready) ? 0 : 1;
+            case 2: {
+                const reason = this.serialInterruptReason();
+                if (reason === 0x02) u.threPending = false;
+                this.updateSerialIrq();
+                return reason | ((u.fcr & 1) ? 0xc0 : 0);
+            }
             case 3:
                 return u.lcr;
             case 4:
                 return u.mcr;
-            case 5:
-                return 0x60 | (u.ioready & 1);
+            case 5: {
+                const status = 0x60 | (u.rxHead < u.rxQueue.length ? 1 : 0) | (u.overrun ? 2 : 0);
+                u.overrun = false;
+                this.updateSerialIrq();
+                return status;
+            }
             case 6:
+                if (u.mcr & 0x10) {
+                    return ((u.mcr & 2) << 3) | ((u.mcr & 1) << 5) |
+                        ((u.mcr & 4) << 4) | ((u.mcr & 8) << 4);
+                }
                 return 0xb0;
+            case 7:
+                return u.scratch;
             default:
                 return 0;
         }
@@ -1837,22 +1871,75 @@ export class RetroBus {
         switch (off) {
             case 0:
                 if (u.lcr & 0x80) u.dll = val;
+                else {
+                    u.threPending = false;
+                    this.updateSerialIrq();
+                    if (u.mcr & 0x10) this.serialReceive([val]);
+                    else if (this.serialTransmit) this.serialTransmit(val);
+                    u.threPending = true;
+                    this.updateSerialIrq();
+                }
                 break;
             case 1:
                 if (u.lcr & 0x80) u.dlh = val;
                 else {
-                    u.ier = val;
-                    if (u.ier & 2) u.ioready |= 2;
-                    else u.ioready &= ~2;
+                    const previous = u.ier;
+                    u.ier = val & 0x0f;
+                    if (!(previous & 2) && (u.ier & 2)) u.threPending = true;
+                    this.updateSerialIrq();
                 }
+                break;
+            case 2:
+                u.fcr = val & 1;
+                if (val & 2) {
+                    u.rxQueue = [];
+                    u.rxHead = 0;
+                    u.overrun = false;
+                }
+                this.updateSerialIrq();
                 break;
             case 3:
                 u.lcr = val;
                 break;
             case 4:
-                u.mcr = val;
+                u.mcr = val & 0x1f;
+                this.updateSerialIrq();
+                break;
+            case 7:
+                u.scratch = val;
                 break;
         }
+    }
+
+    serialInterruptReason() {
+        const u = this.serial;
+        if ((u.ier & 4) && u.overrun) return 0x06;
+        if ((u.ier & 1) && u.rxHead < u.rxQueue.length) return 0x04;
+        if ((u.ier & 2) && u.threPending) return 0x02;
+        return 0x01;
+    }
+
+    updateSerialIrq() {
+        this.i8259SetIrq(4, (this.serial.mcr & 8) && this.serialInterruptReason() !== 1 ? 1 : 0);
+    }
+
+    serialReceive(bytes) {
+        const u = this.serial;
+        if (u.rxHead) {
+            u.rxQueue = u.rxQueue.slice(u.rxHead);
+            u.rxHead = 0;
+        }
+        let accepted = 0;
+        for (const byte of bytes) {
+            if (u.rxQueue.length >= 65536) {
+                u.overrun = true;
+                break;
+            }
+            u.rxQueue.push(byte & 0xff);
+            accepted++;
+        }
+        this.updateSerialIrq();
+        return accepted;
     }
 
     /* ======================================================================
@@ -2012,6 +2099,7 @@ export class RetroBus {
         this.bootStartTime = this.getUticks();
         this.picResetChip(this.pics[0], 0x08);
         this.picResetChip(this.pics[1], 0x70);
+        this.resetSerial();
         this.resetDMA();
         for (const slot of this.slots) {
             if (slot) slot.onReset();
@@ -2084,7 +2172,7 @@ export class RetroBus {
                 mode: this.kbc.mode,
                 pending: this.kbc.pending
             },
-            serial: Object.assign({}, this.serial),
+            serial: { ...this.serial, rxQueue: this.serial.rxQueue.slice(this.serial.rxHead), rxHead: 0 },
             dma: {
                 channels: this.dma.channels.map(ch => Object.assign({}, ch)),
                 controllers: this.dma.controllers.map(c => Object.assign({}, c))
@@ -2130,6 +2218,11 @@ export class RetroBus {
         }
         if (state.serial) {
             Object.assign(this.serial, state.serial);
+            this.serial.rxQueue = Array.isArray(state.serial.rxQueue)
+                ? state.serial.rxQueue.slice()
+                : ((state.serial.ioready & 1) ? [state.serial.in & 0xff] : []);
+            this.serial.rxHead = state.serial.rxHead || 0;
+            this.updateSerialIrq();
         }
         if (state.dma) {
             if (Array.isArray(state.dma.channels)) {
