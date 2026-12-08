@@ -24,7 +24,7 @@
         <div class="top-telemetry">
             <span>PWR <span class="led active" style="--led-on:#00ff66"></span></span>
             <span>POST <span class="post-pill" id="top-post-code">FF</span></span>
-            <span>RAM: <b>16 MB SIMM</b></span>
+            <span>RAM: <b id="ram-size-header">16 MB SIMM</b></span>
             <span id="fps-display" style="color:var(--accent-green); font-weight:bold;">60 FPS</span>
             <!-- <a href="esp32_console.html" style="color:var(--accent-cyan); text-decoration:none; font-size:11px; border:1px solid #30455c; padding:3px 8px; border-radius:4px;">📡 ESP32 Remote Console</a> -->
         </div>
@@ -174,7 +174,7 @@
 
                         <!-- 4x 72-Pin SIMM RAM Banks -->
                         <div class="simm-banks-box">
-                            <div style="font-size:11px; color:#c8e6c9; font-weight:bold; margin-bottom:4px;">72-PIN FPM SIMM RAM BANKS (16 MB TOTAL)</div>
+                            <div style="font-size:11px; color:#c8e6c9; font-weight:bold; margin-bottom:4px;">72-PIN FPM SIMM RAM BANKS (<span id="ram-size-motherboard">16 MB</span> TOTAL)</div>
                             <div class="simm-stick">
                                 <span>SIMM BANK 0: 4MB 60ns</span>
                                 <div class="simm-chips"><i class="simm-ic"></i><i class="simm-ic"></i><i class="simm-ic"></i><i class="simm-ic"></i></div>
@@ -510,6 +510,13 @@
                             <option value="60000">12 MHz (IBM PC AT 286)</option>
                             <option value="120000" selected>33 MHz (i486DX-33 Standard)</option>
                             <option value="240000">66 MHz (i486DX2-66 Turbo)</option>
+                        </select>
+                        <label style="font-size:12px;">SIMM RAM:</label>
+                        <select id="sys-memory-size" class="retro-select" title="Changing memory size restarts the emulator">
+                            <option value="4">4 MB</option>
+                            <option value="16" selected>16 MB</option>
+                            <option value="32">32 MB</option>
+                            <option value="64">64 MB</option>
                         </select>
                         <button id="btn-sys-pause">⏸️ Pause CPU</button>
                         <button id="btn-sys-step" class="btn-accent">⏭️ Step 1 Instruction</button>

@@ -21,6 +21,13 @@ export class SystemView {
             });
         }
 
+        const selMemory = document.getElementById('sys-memory-size');
+        if (selMemory) {
+            selMemory.addEventListener('change', (e) => {
+                this.app.setRamSizeMb(parseInt(e.target.value, 10));
+            });
+        }
+
         // Pause / Resume / Single-Step buttons
         const btnPause = document.getElementById('btn-sys-pause');
         if (btnPause) {

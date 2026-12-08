@@ -97,6 +97,14 @@ export class SaveStateManager {
 
         const bus = this.app.bus;
         const cpu = this.app.cpu;
+        const snapshotRam = snapshot.bus.ram;
+        const snapshotRamBytes = snapshotRam instanceof Uint8Array
+            ? snapshotRam.byteLength
+            : Array.isArray(snapshotRam) ? snapshotRam.length : 0;
+
+        if (snapshotRamBytes && snapshotRamBytes !== bus.ramSizeBytes) {
+            throw new Error(`Snapshot requires ${snapshotRamBytes / (1024 * 1024)} MB RAM, but the system has ${bus.ramSizeBytes / (1024 * 1024)} MB.`);
+        }
 
         // 1. Restore Bus & Physical RAM first
         bus.loadState(snapshot.bus);

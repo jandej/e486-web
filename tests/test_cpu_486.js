@@ -14,7 +14,13 @@ const cpu = new Cpu486(bus);
 const bios = new BiosRom(bus, cpu);
 bios.install();
 
-// 1. Verify Reset State & BIOS Vector
+// 1. Verify supported SIMM capacities allocate the requested physical memory.
+for (const sizeMb of [4, 16, 32, 64]) {
+    const ramBus = new RetroBus(sizeMb);
+    assert.equal(ramBus.ramSizeBytes, sizeMb * 1024 * 1024, `${sizeMb} MB SIMM should allocate ${sizeMb} MB`);
+}
+
+// 2. Verify Reset State & BIOS Vector
 assert.equal(cpu.segments[cpu.CS], 0xF000, 'CS should initialize to 0xF000');
 assert.equal(cpu.eip, 0xFFF0, 'EIP should initialize to 0xFFF0');
 assert.equal(bus.memRead8(0xFFFFE), 0xFC, 'IBM PC/AT 486 system model byte should be 0xFC');

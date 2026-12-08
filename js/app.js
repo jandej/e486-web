@@ -31,10 +31,13 @@ import { StorageView } from './ui/storage_view.js';
 import { CardStudioView } from './ui/card_studio_view.js';
 import { SystemView } from './ui/system_view.js';
 
+const RAM_SIZE_OPTIONS_MB = [4, 16, 32, 64];
+
 export class Retro486App {
     constructor() {
         this.storageCache = new StorageCache();
-        this.bus = new RetroBus(16); // 16 MB SIMM RAM
+        this.ramSizeMb = this.getConfiguredRamSizeMb();
+        this.bus = new RetroBus(this.ramSizeMb);
         this.cpu = new Cpu486(this.bus);
         this.bios = new BiosRom(this.bus, this.cpu);
         this.audioEngine = new AudioEngine();
@@ -60,6 +63,7 @@ export class Retro486App {
 
         this.initTabs();
         this.initTopToolbar();
+        this.updateRamSizeUi();
 
         // Restore saved configuration (CRT settings, CPU speed, motherboard slots/jumpers)
         const savedCfg = this.restoreSetupFromLocalStorage();
@@ -128,6 +132,34 @@ export class Retro486App {
         }));
 
         return [...builtIn, ...custom];
+    }
+
+    getConfiguredRamSizeMb() {
+        const size = this.storageCache?.loadConfig()?.memory?.ramSizeMb;
+        return RAM_SIZE_OPTIONS_MB.includes(size) ? size : 16;
+    }
+
+    setRamSizeMb(size) {
+        if (!RAM_SIZE_OPTIONS_MB.includes(size)) {
+            throw new Error(`Unsupported RAM size: ${size} MB.`);
+        }
+        if (size === this.ramSizeMb) return;
+
+        this.ramSizeMb = size;
+        this.saveSetupToLocalStorage();
+        window.location.reload();
+    }
+
+    updateRamSizeUi() {
+        const label = `${this.ramSizeMb} MB`;
+        const selector = document.getElementById('sys-memory-size');
+        if (selector) selector.value = String(this.ramSizeMb);
+
+        const header = document.getElementById('ram-size-header');
+        if (header) header.textContent = `${label} SIMM`;
+
+        const motherboard = document.getElementById('ram-size-motherboard');
+        if (motherboard) motherboard.textContent = label;
     }
 
     installCardByType(slotNum, typeId, skipSave = false) {
@@ -227,6 +259,9 @@ export class Retro486App {
             cpu: {
                 cyclesPerFrame: this.cyclesPerFrame
             },
+            memory: {
+                ramSizeMb: this.ramSizeMb
+            },
             audioMuted: this.audioEngine.isMuted,
             pcbTheme: pcbThemeSelect ? pcbThemeSelect.value : 'green',
             slots,
@@ -238,6 +273,11 @@ export class Retro486App {
         if (!this.storageCache) return null;
         const cfg = this.storageCache.loadConfig();
         if (!cfg) return null;
+
+        if (cfg.memory && RAM_SIZE_OPTIONS_MB.includes(cfg.memory.ramSizeMb)) {
+            this.ramSizeMb = cfg.memory.ramSizeMb;
+            this.updateRamSizeUi();
+        }
 
         // Restore CRT settings
         if (cfg.crt) {
