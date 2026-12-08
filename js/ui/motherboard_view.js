@@ -158,6 +158,15 @@ export class MotherboardView {
                     <div><span>Interrupts:</span> <b>${irqs}</b></div>
                     <div><span>DMA Channels:</span> <b>${dmas}</b></div>
                 </div>
+                ${card.id === 'ne2000_card' ? `
+                    <div class="inspector-section-title">🌐 Browser Network Bridge</div>
+                    <div class="inspector-specs">
+                        <div><span>Mode:</span> <b id="ne2000-bridge-mode">Browser Loopback</b></div>
+                        <div><span>Frames Relayed:</span> <b id="ne2000-bridge-frames">0</b></div>
+                        <div><span>Bytes Relayed:</span> <b id="ne2000-bridge-bytes">0</b></div>
+                    </div>
+                    <p class="inspector-desc">Outbound Ethernet frames are returned to this NIC for offline DOS network-stack testing. No external network access is provided.</p>
+                ` : ''}
                 ${jumpersHtml}
                 <div class="inspector-actions" style="margin-top:14px; display:flex; gap:8px;">
                     <button id="btn-unplug-card" class="btn-danger" style="flex:1;">⏏️ Unplug Card from Slot ${slotNum}</button>
@@ -262,6 +271,19 @@ export class MotherboardView {
                 el.textContent = `[ ${code} ] 7-SEG`;
                 el.title = postCard.getDescription();
             });
+        }
+
+        const networkCard = Array.from({ length: 6 }, (_, index) => this.app.bus.getCard(index + 1))
+            .find(card => card?.id === 'ne2000_card');
+        if (networkCard) {
+            const bridge = networkCard.getBridgeStatus();
+            const setText = (id, text) => {
+                const element = document.getElementById(id);
+                if (element) element.textContent = text;
+            };
+            setText('ne2000-bridge-mode', bridge.mode === 'loopback' ? 'Browser Loopback' : bridge.mode);
+            setText('ne2000-bridge-frames', bridge.packets.toLocaleString());
+            setText('ne2000-bridge-bytes', bridge.bytes.toLocaleString());
         }
 
         // IRQ 0-15 LEDs

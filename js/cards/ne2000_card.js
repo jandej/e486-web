@@ -57,6 +57,9 @@ export class Ne2000Card extends AdapterCard {
         this.bytesTx = 0;
         this.bytesRx = 0;
         this.linkUp = true;
+        this.bridgeMode = 'loopback';
+        this.bridgePackets = 0;
+        this.bridgeBytes = 0;
     }
 
     onReset() {
@@ -295,9 +298,13 @@ export class Ne2000Card extends AdapterCard {
             this.packetsTx++;
             this.bytesTx += len;
 
-            // Handle potential loopback or ARP self-response
-            if (this.tcr & 0x06) {
+            const internalLoopback = (this.tcr & 0x06) !== 0;
+            if (internalLoopback || this.bridgeMode === 'loopback') {
                 this.receivePacket(packet);
+                if (!internalLoopback) {
+                    this.bridgePackets++;
+                    this.bridgeBytes += len;
+                }
             }
         }
 
@@ -344,6 +351,14 @@ export class Ne2000Card extends AdapterCard {
         this.packetsRx++;
         this.bytesRx += len;
         this.updateIrq();
+    }
+
+    getBridgeStatus() {
+        return {
+            mode: this.bridgeMode,
+            packets: this.bridgePackets,
+            bytes: this.bridgeBytes
+        };
     }
 
     getPcbVisualData() {

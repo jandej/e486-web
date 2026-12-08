@@ -10,6 +10,7 @@ import { EgaCard } from '../js/cards/ega_card.js';
 import { VgaCard } from '../js/cards/vga_card.js';
 import { SoundBlasterCard } from '../js/cards/soundblaster_card.js';
 import { PostDiagnosticCard } from '../js/cards/post_card.js';
+import { Ne2000Card } from '../js/cards/ne2000_card.js';
 
 console.log('Running Modular Adapter Card Tests...');
 
@@ -87,7 +88,26 @@ bus.ioWrite(0x80, 0x28);
 assert.equal(post.getHexCode(), '28', 'POST card should display hex code 28');
 assert.equal(bus.busActivity.postCode, 0x28, 'Motherboard POST display should receive the port 0x80 code');
 
-// 6. Test User-Defined Custom Adapter Card in Slot 6
+// 6. Test NE2000 browser-loopback bridge routes normal transmit frames to RX.
+const nic = new Ne2000Card();
+bus.installCard(5, nic);
+const ethernetFrame = Uint8Array.from([
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    ...nic.mac,
+    0x08, 0x00,
+    0x52, 0x45, 0x54, 0x52, 0x4F
+]);
+nic.mem.set(ethernetFrame, 0);
+nic.tpsr = 0x40;
+nic.tbcr = ethernetFrame.length;
+nic.transmitPacket();
+assert.equal(nic.packetsTx, 1, 'NE2000 should count the transmitted frame');
+assert.equal(nic.packetsRx, 1, 'Browser loopback should deliver the frame to the receive ring');
+assert.equal(nic.bridgePackets, 1, 'Browser loopback should count relayed frames');
+assert.equal(nic.bridgeBytes, ethernetFrame.length, 'Browser loopback should count relayed bytes');
+assert.equal(nic.isr & 0x03, 0x03, 'NE2000 should raise transmit and receive completion flags');
+
+// 7. Test User-Defined Custom Adapter Card in Slot 6
 const customCard = new AdapterCard({
     name: 'User Custom GPIO Card',
     slotType: 'ISA-8',
