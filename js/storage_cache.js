@@ -224,6 +224,103 @@ export class StorageCache {
         });
     }
 
+    /* ======================================================================
+     * INDEXEDDB: COMPRESSED SAVE STATE SLOTS & THUMBNAILS
+     * ====================================================================== */
+
+    /**
+     * Persist a compressed save state slot (with lightweight metadata & thumbnail)
+     * in IndexedDB. Stored separately from small localStorage ROM entries.
+     */
+    async putSaveStateSlot(slotIndex, slotRecord) {
+        const db = await this.dbPromise;
+        if (!db) return false;
+
+        const key = `retro486_state_slot_${slotIndex}`;
+        const payload = slotRecord.data instanceof Uint8Array
+            ? new Uint8Array(slotRecord.data)
+            : (slotRecord.data ? new Uint8Array(slotRecord.data) : null);
+
+        return new Promise((resolve) => {
+            try {
+                const tx = db.transaction(IDB_STORE, 'readwrite');
+                const store = tx.objectStore(IDB_STORE);
+                store.put({
+                    key,
+                    isSaveStateSlot: true,
+                    slotIndex,
+                    title: slotRecord.title || `Quick State (Slot ${slotIndex})`,
+                    dateStr: slotRecord.dateStr || '',
+                    timestamp: slotRecord.timestamp || Date.now(),
+                    thumbnail: slotRecord.thumbnail || null,
+                    rawSize: slotRecord.rawSize || 0,
+                    compressedSize: payload ? payload.byteLength : (slotRecord.compressedSize || 0),
+                    algorithm: slotRecord.algorithm || 'gzip',
+                    data: payload,
+                    updatedAt: Date.now()
+                });
+                tx.oncomplete = () => resolve(true);
+                tx.onerror = () => resolve(false);
+            } catch (_) {
+                resolve(false);
+            }
+        });
+    }
+
+    /**
+     * Load a single save state slot record (metadata + compressed Uint8Array) from IndexedDB.
+     */
+    async getSaveStateSlot(slotIndex) {
+        const db = await this.dbPromise;
+        if (!db) return null;
+
+        const key = `retro486_state_slot_${slotIndex}`;
+        return new Promise((resolve) => {
+            try {
+                const tx = db.transaction(IDB_STORE, 'readonly');
+                const req = tx.objectStore(IDB_STORE).get(key);
+                req.onsuccess = () => {
+                    const rec = req.result;
+                    if (!rec || !rec.data) {
+                        resolve(null);
+                        return;
+                    }
+                    const u8 = rec.data instanceof Uint8Array ? rec.data : new Uint8Array(rec.data);
+                    resolve({
+                        slotIndex: rec.slotIndex || slotIndex,
+                        title: rec.title,
+                        dateStr: rec.dateStr,
+                        timestamp: rec.timestamp,
+                        thumbnail: rec.thumbnail || null,
+                        rawSize: rec.rawSize || 0,
+                        compressedSize: rec.compressedSize || u8.byteLength,
+                        algorithm: rec.algorithm || 'gzip',
+                        data: u8
+                    });
+                };
+                req.onerror = () => resolve(null);
+            } catch (_) {
+                resolve(null);
+            }
+        });
+    }
+
+    /**
+     * Load lightweight metadata & thumbnails for all stored save state slots.
+     */
+    async listSaveStateSlots() {
+        const slots = [null, null, null, null, null];
+        for (let s = 1; s <= 5; s++) {
+            const rec = await this.getSaveStateSlot(s);
+            if (rec) slots[s - 1] = rec;
+        }
+        return slots;
+    }
+
+    async deleteSaveStateSlot(slotIndex) {
+        return this.deleteImage(`retro486_state_slot_${slotIndex}`);
+    }
+
     async clearAll() {
         this.clearConfig();
         const db = await this.dbPromise;

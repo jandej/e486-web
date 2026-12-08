@@ -4,6 +4,8 @@
  * brightness/contrast dials, keyboard scancode mapping, and mouse pointer lock.
  */
 
+import { SaveStateManager } from '../save_state_manager.js';
+
 export class MonitorView {
     constructor(app) {
         this.app = app;
@@ -79,6 +81,13 @@ export class MonitorView {
 
         // Instant Save States Controls
         const slotSelect = document.getElementById('select-savestate-slot');
+        if (slotSelect) {
+            slotSelect.addEventListener('change', (e) => {
+                this.app.saveStateManager.currentSlot = parseInt(e.target.value, 10) || 1;
+                this.renderSaveStateTray(this.app.saveStateManager.slots, this.app.saveStateManager.currentSlot);
+            });
+        }
+
         const btnQuickSave = document.getElementById('btn-quicksave');
         if (btnQuickSave) {
             btnQuickSave.addEventListener('click', () => {
@@ -115,17 +124,160 @@ export class MonitorView {
             });
         }
 
-        window.addEventListener('retro486-savestates-updated', (ev) => {
-            if (!slotSelect) return;
-            const slots = ev.detail.slots;
-            for (let i = 0; i < 5; i++) {
-                const opt = slotSelect.options[i];
-                if (opt) {
-                    const s = slots[i];
-                    opt.textContent = s ? `Slot ${i + 1} (${s.dateStr})` : `Slot ${i + 1} (Empty)`;
+        const updateSaveStateUi = (slots, currentSlot) => {
+            if (slotSelect) {
+                slotSelect.value = String(currentSlot || 1);
+                for (let i = 0; i < 5; i++) {
+                    const opt = slotSelect.options[i];
+                    if (opt) {
+                        const s = slots[i];
+                        if (s) {
+                            const sz = s.compressedSize ? ` · ${SaveStateManager.formatBytes(s.compressedSize)}` : '';
+                            opt.textContent = `Slot ${i + 1} (${s.dateStr}${sz})`;
+                        } else {
+                            opt.textContent = `Slot ${i + 1} (Empty)`;
+                        }
+                    }
                 }
             }
+            this.renderSaveStateTray(slots, currentSlot);
+        };
+
+        window.addEventListener('retro486-savestates-updated', (ev) => {
+            updateSaveStateUi(ev.detail.slots, ev.detail.currentSlot);
         });
+
+        // Initial tray render
+        updateSaveStateUi(this.app.saveStateManager.slots, this.app.saveStateManager.currentSlot);
+    }
+
+    renderSaveStateTray(slots, currentSlot = 1) {
+        const tray = document.getElementById('savestate-slots-tray');
+        if (!tray) return;
+
+        tray.innerHTML = '';
+        let totalCompressed = 0;
+        let occupiedCount = 0;
+
+        for (let i = 0; i < 5; i++) {
+            const slotNum = i + 1;
+            const entry = slots ? slots[i] : null;
+            if (entry) {
+                occupiedCount++;
+                totalCompressed += entry.compressedSize || 0;
+            }
+
+            const card = document.createElement('div');
+            card.className = `savestate-slot-card ${currentSlot === slotNum ? 'selected' : ''}`;
+
+            const thumbBox = document.createElement('div');
+            thumbBox.className = 'savestate-thumb-box';
+
+            const badge = document.createElement('span');
+            badge.className = 'savestate-slot-badge';
+            badge.textContent = `S${slotNum}`;
+            thumbBox.appendChild(badge);
+
+            if (entry && entry.thumbnail) {
+                const img = document.createElement('img');
+                img.src = entry.thumbnail;
+                img.alt = `Slot ${slotNum} CRT Preview`;
+                thumbBox.appendChild(img);
+            } else {
+                const emptyLabel = document.createElement('span');
+                emptyLabel.className = 'savestate-thumb-empty';
+                emptyLabel.textContent = entry ? 'SAVED STATE' : 'EMPTY SLOT';
+                thumbBox.appendChild(emptyLabel);
+            }
+            card.appendChild(thumbBox);
+
+            const meta = document.createElement('div');
+            meta.className = 'savestate-slot-meta';
+            if (entry) {
+                const timeSpan = document.createElement('span');
+                timeSpan.textContent = entry.dateStr || 'Saved';
+                const sizeSpan = document.createElement('span');
+                sizeSpan.className = 'savestate-size-pill';
+                const pct = entry.rawSize > 0
+                    ? Math.max(0, Math.round((1 - (entry.compressedSize || 0) / entry.rawSize) * 100))
+                    : 0;
+                const szText = SaveStateManager.formatBytes(entry.compressedSize || 0);
+                sizeSpan.textContent = pct > 0 ? `${szText} (${pct}%↓)` : szText;
+                sizeSpan.title = entry.rawSize
+                    ? `Compressed from ${SaveStateManager.formatBytes(entry.rawSize)} (${entry.algorithm || 'gzip'})`
+                    : szText;
+                meta.appendChild(timeSpan);
+                meta.appendChild(sizeSpan);
+            } else {
+                const emptyMeta = document.createElement('span');
+                emptyMeta.textContent = 'No snapshot';
+                meta.appendChild(emptyMeta);
+            }
+            card.appendChild(meta);
+
+            const actions = document.createElement('div');
+            actions.className = 'savestate-slot-actions';
+
+            const btnSave = document.createElement('button');
+            btnSave.className = 'btn-small btn-accent';
+            btnSave.textContent = '💾 Save';
+            btnSave.title = `Save to Slot ${slotNum}`;
+            btnSave.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.app.saveStateManager.saveQuickSlot(slotNum);
+            });
+
+            const btnLoad = document.createElement('button');
+            btnLoad.className = 'btn-small';
+            btnLoad.textContent = '⚡ Load';
+            btnLoad.disabled = !entry;
+            btnLoad.title = entry ? `Load Slot ${slotNum}` : `Slot ${slotNum} is empty`;
+            btnLoad.addEventListener('click', (e) => {
+                e.stopPropagation();
+                this.app.saveStateManager.loadQuickSlot(slotNum);
+            });
+
+            actions.appendChild(btnSave);
+            actions.appendChild(btnLoad);
+
+            if (entry) {
+                const btnDel = document.createElement('button');
+                btnDel.className = 'btn-small btn-danger btn-slot-del';
+                btnDel.textContent = '✕';
+                btnDel.title = `Clear Slot ${slotNum}`;
+                btnDel.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    this.app.saveStateManager.deleteQuickSlot(slotNum);
+                });
+                actions.appendChild(btnDel);
+            }
+
+            card.appendChild(actions);
+
+            card.addEventListener('click', () => {
+                this.app.saveStateManager.currentSlot = slotNum;
+                const slotSelect = document.getElementById('select-savestate-slot');
+                if (slotSelect) slotSelect.value = String(slotNum);
+                this.renderSaveStateTray(this.app.saveStateManager.slots, slotNum);
+            });
+
+            if (entry) {
+                card.addEventListener('dblclick', () => {
+                    this.app.saveStateManager.loadQuickSlot(slotNum);
+                });
+            }
+
+            tray.appendChild(card);
+        }
+
+        const statusEl = document.getElementById('savestate-status-text');
+        if (statusEl) {
+            if (occupiedCount > 0) {
+                statusEl.textContent = `${occupiedCount}/5 slots used · ${SaveStateManager.formatBytes(totalCompressed)} gzipped | Shift+F6 Save · Shift+F9 Load`;
+            } else {
+                statusEl.textContent = 'Hotkeys: Shift+F6 Save | Shift+F9 Load (Gzip)';
+            }
+        }
     }
 
     initKeyMapping() {

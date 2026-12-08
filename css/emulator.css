@@ -457,3 +457,141 @@ button:hover {
     overflow-x: auto;
     white-space: pre;
 }
+
+/* ==========================================================================
+   Instant Save States & Visual Thumbnail Tray
+   ========================================================================== */
+
+.save-state-panel {
+    width: 100%;
+    max-width: 880px;
+    background: #121722;
+    padding: 10px 14px;
+    border-radius: 8px;
+    border: 1px solid #233044;
+    margin-top: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.save-state-strip {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+}
+
+.savestate-slots-tray {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 10px;
+}
+
+@media (max-width: 780px) {
+    .savestate-slots-tray {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+.savestate-slot-card {
+    background: #0b0f17;
+    border: 1px solid #253042;
+    border-radius: 6px;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    cursor: pointer;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+    position: relative;
+}
+
+.savestate-slot-card:hover {
+    border-color: var(--accent-cyan);
+    transform: translateY(-1px);
+}
+
+.savestate-slot-card.selected {
+    border-color: var(--accent-green);
+    box-shadow: 0 0 10px rgba(0, 255, 102, 0.22);
+    background: #0f171f;
+}
+
+.savestate-thumb-box {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    background: #05070b;
+    border: 1px solid #1e2736;
+    border-radius: 4px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+}
+
+.savestate-thumb-box img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.savestate-thumb-empty {
+    font-size: 10px;
+    color: #49566b;
+    letter-spacing: 0.6px;
+    text-align: center;
+}
+
+.savestate-slot-badge {
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    background: rgba(9, 13, 20, 0.85);
+    color: var(--accent-cyan);
+    border: 1px solid #30425c;
+    border-radius: 3px;
+    padding: 1px 5px;
+    font-size: 10px;
+    font-weight: bold;
+}
+
+.savestate-slot-card.selected .savestate-slot-badge {
+    color: var(--accent-green);
+    border-color: var(--accent-green);
+}
+
+.savestate-slot-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4px;
+    font-size: 10px;
+    color: var(--text-muted);
+    min-height: 14px;
+}
+
+.savestate-size-pill {
+    color: var(--accent-cyan);
+    font-weight: bold;
+    white-space: nowrap;
+}
+
+.savestate-slot-actions {
+    display: flex;
+    gap: 4px;
+}
+
+.savestate-slot-actions button {
+    flex: 1;
+    padding: 3px 5px;
+    font-size: 10px;
+}
+
+.savestate-slot-actions .btn-slot-del {
+    flex: 0 0 auto;
+    padding: 3px 6px;
+}

@@ -100,4 +100,78 @@ const hydrated = stateManager.hydrateFromStorage(storageClone);
 assert(hydrated.bus.ram instanceof Uint8Array, 'Hydrated RAM should be Uint8Array');
 assert.equal(hydrated.bus.ram[0x1000], 0x42, 'Hydrated RAM byte should match 0x42');
 
+// 7. Test Gzip Compression & Binary v2 Snapshot Envelope + Thumbnail Round-Trip
+snapshot.thumbnail = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/';
+const compressed = await stateManager.compressSnapshot(snapshot);
+assert.equal(compressed.algorithm, 'gzip', 'Compression should use gzip when CompressionStream is available');
+assert.equal(compressed.data[0], 0x1F, 'Gzip output must start with 0x1F');
+assert.equal(compressed.data[1], 0x8B, 'Gzip output must have second magic byte 0x8B');
+assert(compressed.compressedSize < 512 * 1024, `16MB snapshot should compress well under 512KB (got ${compressed.compressedSize} bytes)`);
+assert(compressed.rawSize > 16 * 1024 * 1024, 'Raw snapshot size should exceed 16MB');
+
+const decompressedV2 = await stateManager.decompressSnapshot(compressed.data);
+assert.equal(decompressedV2.format, 'retro486_snapshot_v2', 'Decompressed format should be v2');
+assert.equal(decompressedV2.thumbnail, snapshot.thumbnail, 'Thumbnail should round-trip intact');
+assert(decompressedV2.bus.ram instanceof Uint8Array, 'Decompressed bus RAM should be Uint8Array');
+assert.equal(decompressedV2.bus.ram[0x1000], 0x42, 'Decompressed RAM byte at 0x1000 should match');
+assert.equal(decompressedV2.bus.ram[0x50000], 0x99, 'Decompressed RAM byte at 0x50000 should match');
+assert(decompressedV2.cards[0].state.vga_ram instanceof Uint8Array, 'Decompressed VGA VRAM should be Uint8Array');
+assert.equal(decompressedV2.cards[0].state.vga_ram[0], 0xAA, 'Decompressed VGA VRAM byte should match');
+
+// Mutate emulator state again and restore from decompressed v2 snapshot
+cpu.regs[0] = 0;
+bus.memWrite8(0x1000, 0);
+vga.vga_ram[0] = 0;
+stateManager.restoreSnapshot(decompressedV2);
+assert.equal(cpu.regs[0] >>> 0, 0xDEADBEEF, 'Restored EAX from v2 gzip snapshot should match');
+assert.equal(bus.memRead8(0x1000), 0x42, 'Restored RAM from v2 gzip snapshot should match');
+assert.equal(vga.vga_ram[0], 0xAA, 'Restored VGA VRAM from v2 gzip snapshot should match');
+
+// 8. Test Legacy v1 JSON Import Compatibility via decompressSnapshot
+const legacyJsonBytes = new TextEncoder().encode(JSON.stringify(storageClone));
+const decompressedV1 = await stateManager.decompressSnapshot(legacyJsonBytes);
+assert(decompressedV1.bus.ram instanceof Uint8Array, 'Legacy v1 JSON should still hydrate bus RAM');
+assert.equal(decompressedV1.bus.ram[0x1000], 0x42, 'Legacy v1 JSON RAM byte should match');
+
+// 9. Test Quick-Slot Persistence (Save, Cache Reload, Load, Delete) with Mock StorageCache
+const mockSlotStore = new Map();
+const mockStorageCache = {
+    async putSaveStateSlot(slotIndex, rec) {
+        mockSlotStore.set(slotIndex, rec);
+        return true;
+    },
+    async getSaveStateSlot(slotIndex) {
+        return mockSlotStore.get(slotIndex) || null;
+    },
+    async listSaveStateSlots() {
+        return [1, 2, 3, 4, 5].map(s => mockSlotStore.get(s) || null);
+    },
+    async deleteSaveStateSlot(slotIndex) {
+        return mockSlotStore.delete(slotIndex);
+    }
+};
+
+mockApp.storageCache = mockStorageCache;
+const persistedManager = new SaveStateManager(mockApp);
+const savedSlot = await persistedManager.saveQuickSlot(2, 'Boss Room');
+assert.equal(savedSlot.algorithm, 'gzip', 'Saved slot should store gzip algorithm');
+assert(mockSlotStore.has(2), 'Slot 2 should be persisted in StorageCache');
+
+// Mutate CPU & RAM, then simulate fresh manager reloading from StorageCache
+cpu.regs[0] = 0x12345678;
+bus.memWrite8(0x1000, 0x11);
+const reloadedManager = new SaveStateManager(mockApp);
+await reloadedManager.loadStoredSlotsFromCache();
+assert(reloadedManager.slots[1] !== null, 'Reloaded manager should load Slot 2 metadata');
+assert.equal(reloadedManager.slots[1].compressedSize, savedSlot.compressedSize, 'Reloaded slot should preserve compressed size');
+
+const loadOk = await reloadedManager.loadQuickSlot(2);
+assert.equal(loadOk, true, 'loadQuickSlot(2) should succeed');
+assert.equal(cpu.regs[0] >>> 0, 0xDEADBEEF, 'CPU EAX should be restored from persisted compressed slot');
+assert.equal(bus.memRead8(0x1000), 0x42, 'RAM should be restored from persisted compressed slot');
+
+await reloadedManager.deleteQuickSlot(2);
+assert.equal(reloadedManager.slots[1], null, 'Deleted slot should be null in memory');
+assert.equal(mockSlotStore.has(2), false, 'Deleted slot should be removed from StorageCache');
+
 console.log('✅ All Save State & Snapshot tests passed!');
